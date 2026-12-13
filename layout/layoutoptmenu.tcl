@@ -27,10 +27,32 @@ proc optmenu { w args } {
 	    set ::$textvariable [lindex $list 0]
     }
     if { $command ne "" } {
-	    trace add variable ::$variable write [string map "%w $w %v $variable" $command]
+	    set cmd [string map "%w $w %v $variable" $command]
+	    trace add variable ::$variable write $cmd
     }
 
     optmenu:create $w $variable $textvariable $list {*}$args
+
+    # Drop the variable traces when the menubutton is destroyed, otherwise a
+    # later write to the list/variable fires a stale callback into a
+    # destroyed menu (e.g. reopening a dialog re-runs its listvariable set).
+    if { $listvariable ne "" } {
+	    bind $w <Destroy> +[list optmenu:untrace %W $w ::$listvariable "optmenu:setlist $w"]
+    }
+    if { $command ne "" } {
+	    bind $w <Destroy> +[list optmenu:untrace %W $w ::$variable $cmd]
+    }
+
+    return $w
+}
+
+# Remove a leaked variable trace when the menubutton is destroyed. Guard on
+# %W so a child's <Destroy> (e.g. the menu) doesn't tear down the trace early,
+# and clean up the per-widget state array set in optmenu:create.
+proc optmenu:untrace { win w var cmd } {
+    if { $win ne $w } return
+    catch { trace remove variable $var write $cmd }
+    catch { unset ::$w }
 }
 
 proc optmenu:setlist { w name indx op } {
