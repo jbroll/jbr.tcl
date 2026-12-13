@@ -2,6 +2,32 @@
 
 #include "TkX.h"
 
+static int TkXErrorProc(ClientData clientData, XErrorEvent *errEventPtr) {
+    *(int *)clientData = 1;
+    return 0;
+}
+
+/* Title from _NET_WM_NAME, else WM_NAME; empty when unset. Caller holds an error handler. */
+static Tcl_Obj *ReadTitle(Display *dpy, Window win) {
+    Atom actualType;
+    int actualFormat;
+    unsigned long titleItems, bytesAfter;
+    char *title = NULL;
+    unsigned char *titleData = NULL;
+    if (XGetWindowProperty(dpy, win, Atoms.NET_WM_NAME, 0, 256, False,
+                           Atoms.UTF8_STRING, &actualType, &actualFormat,
+                           &titleItems, &bytesAfter, &titleData) == Success
+        && titleData && titleItems > 0) {
+        title = (char *)titleData;
+    } else {
+        XFetchName(dpy, win, &title);
+    }
+    Tcl_Obj *obj = Tcl_NewStringObj(title ? title : "", -1);
+    if (titleData) XFree(titleData);
+    else if (title) XFree(title);
+    return obj;
+}
+
 int DoListWindows(Tcl_Interp *interp) {
     REQUIRE_DISPLAY(interp, dpy);
     Window root = DefaultRootWindow(dpy);
@@ -24,29 +50,46 @@ int DoListWindows(Tcl_Interp *interp) {
     for (unsigned long i = 0; i < nitems; i++) {
         Window win = windows[i];
         XWindowAttributes attr;
-        if (!XGetWindowAttributes(dpy, win, &attr)) continue;
+        int xerr = 0;
+        Tk_ErrorHandler handler =
+            Tk_CreateErrorHandler(dpy, -1, -1, -1, TkXErrorProc, (ClientData)&xerr);
+
+        int gotAttr = XGetWindowAttributes(dpy, win, &attr);
 
         XClassHint classHint = {0};
         char *className = "";
         char *instanceName = "";
-        if (XGetClassHint(dpy, win, &classHint)) {
+        if (gotAttr && XGetClassHint(dpy, win, &classHint)) {
             className = classHint.res_class ? classHint.res_class : "";
             instanceName = classHint.res_name ? classHint.res_name : "";
         }
 
         Window child;
-        int absX, absY;
-        XTranslateCoordinates(dpy, win, root, 0, 0, &absX, &absY, &child);
+        int absX = 0, absY = 0;
+        if (gotAttr) XTranslateCoordinates(dpy, win, root, 0, 0, &absX, &absY, &child);
 
         long desktop = 0;
         unsigned char *desktopData = NULL;
         unsigned long desktopItems;
-        if (XGetWindowProperty(dpy, win, Atoms.NET_WM_DESKTOP, 0, 1, False,
+        if (gotAttr && XGetWindowProperty(dpy, win, Atoms.NET_WM_DESKTOP, 0, 1, False,
                                XA_CARDINAL, &actualType, &actualFormat,
                                &desktopItems, &bytesAfter, &desktopData) == Success
             && desktopData && desktopItems > 0) {
             desktop = *(long *)desktopData;
-            XFree(desktopData);
+        }
+        if (desktopData) XFree(desktopData);
+
+        Tcl_Obj *titleObj = gotAttr ? ReadTitle(dpy, win) : Tcl_NewObj();
+        Tcl_IncrRefCount(titleObj);
+
+        XSync(dpy, False);
+        Tk_DeleteErrorHandler(handler);
+
+        if (!gotAttr || xerr) {
+            Tcl_DecrRefCount(titleObj);
+            if (classHint.res_name) XFree(classHint.res_name);
+            if (classHint.res_class) XFree(classHint.res_class);
+            continue;
         }
 
         Tcl_Obj *winDict = Tcl_NewDictObj();
@@ -68,22 +111,8 @@ int DoListWindows(Tcl_Interp *interp) {
         Tcl_DictObjPut(interp, winDict,
             Tcl_NewStringObj("desktop", -1), Tcl_NewLongObj(desktop));
 
-        char *title = NULL;
-        unsigned char *titleData = NULL;
-        unsigned long titleItems;
-        if (XGetWindowProperty(dpy, win, Atoms.NET_WM_NAME, 0, 256, False,
-                               Atoms.UTF8_STRING, &actualType, &actualFormat,
-                               &titleItems, &bytesAfter, &titleData) == Success
-            && titleData && titleItems > 0) {
-            title = (char *)titleData;
-        } else {
-            XFetchName(dpy, win, &title);
-        }
-        Tcl_DictObjPut(interp, winDict,
-            Tcl_NewStringObj("title", -1),
-            Tcl_NewStringObj(title ? title : "", -1));
-        if (titleData) XFree(titleData);
-        else if (title) XFree(title);
+        Tcl_DictObjPut(interp, winDict, Tcl_NewStringObj("title", -1), titleObj);
+        Tcl_DecrRefCount(titleObj);
 
         Tcl_ListObjAppendElement(interp, resultList, winDict);
 
@@ -101,11 +130,18 @@ int DoGetProps(Tcl_Interp *interp, long winId) {
     Window win = (Window)winId;
 
     Tcl_Obj *result = Tcl_NewDictObj();
+    Tcl_IncrRefCount(result);
 
     Atom actualType;
     int actualFormat;
     unsigned long nitems, bytesAfter;
     unsigned char *data = NULL;
+
+    int xerr = 0;
+    Tk_ErrorHandler handler =
+        Tk_CreateErrorHandler(dpy, -1, -1, -1, TkXErrorProc, (ClientData)&xerr);
+    XWindowAttributes attr;
+    if (!XGetWindowAttributes(dpy, win, &attr)) xerr = 1;
 
     /* WM_WINDOW_ROLE */
     if (XGetWindowProperty(dpy, win, Atoms.WM_WINDOW_ROLE, 0, 128, False,
@@ -151,7 +187,25 @@ int DoGetProps(Tcl_Interp *interp, long winId) {
             Tcl_NewStringObj("command", -1), Tcl_NewStringObj("", -1));
     }
 
+    Tcl_Obj *titleObj = ReadTitle(dpy, win);
+    Tcl_IncrRefCount(titleObj);
+
+    XSync(dpy, False);
+    Tk_DeleteErrorHandler(handler);
+
+    if (xerr) {
+        Tcl_DecrRefCount(titleObj);
+        Tcl_DecrRefCount(result);
+        Tcl_SetObjResult(interp, Tcl_ObjPrintf("no such window 0x%lx", (unsigned long)win));
+        Tcl_SetErrorCode(interp, "TKX", "BADWINDOW", NULL);
+        return TCL_ERROR;
+    }
+
+    Tcl_DictObjPut(interp, result, Tcl_NewStringObj("title", -1), titleObj);
+    Tcl_DecrRefCount(titleObj);
+
     Tcl_SetObjResult(interp, result);
+    Tcl_DecrRefCount(result);
     return TCL_OK;
 }
 

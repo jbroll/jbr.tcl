@@ -61,7 +61,7 @@ package require TkX
 
 - `TkX::active_window` - Get currently focused window ID (hex string)
 - `TkX::list_windows` - List all windows as dicts with id, x, y, w, h, class, instance, desktop, title
-- `TkX::get_props window_id` - Get window properties as a dict with role, pid, command
+- `TkX::get_props window_id` - Get window properties as a dict with role, pid, command, title. Raises error code `TKX BADWINDOW` if the window does not exist.
 - `TkX::move_window window_id x y w h` - Move/resize window (use -1 to skip resize)
 - `TkX::set_desktop window_id desktop` - Move window to desktop
 - `TkX::window_state window_id action prop1 prop2` - Change window state (action: add/remove/toggle)
@@ -90,3 +90,4 @@ package require TkX
 - `TkX_rgba.c` - ARGB/transparency support
 - `TkX_window.c` - Window management
 - `TkX_query.c` - Window listing and properties
+- `test_badwindow.tcl` - Run with `DISPLAY=:N tclsh test_badwindow.tcl` on a private Xvfb; checks that a destroyed window raises a Tcl error instead of exiting the process
