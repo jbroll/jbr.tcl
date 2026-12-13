@@ -33,6 +33,8 @@ PACKAGES="
 
 # NOTE: jbr::mesh is a critcl package; install separately:
 #   cd mesh && make install    (builds mesh.so, installs to ~/lib/tcl8/lib/mesh/)
+# NOTE: TkX is a critcl package; install separately:
+#   cd tkx && make install     (builds TkX.so, installs to ~/lib/TkX/)
 
 OFS="$IFS"
 for arg in $* ;  do

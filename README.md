@@ -22,6 +22,7 @@ My code:
   * starbase.tcl	: Read/Write ASCII TSV tables.
   * string.tcl  	: Extensions to the Tcl string data type.
   * tcloo.tcl   	: Tcl OO helpers.
+  * [tkx](tkx/README.md)	: X11 extensions for Tk in C (critcl). Built and installed on its own: `cd tkx && make install`.
   * template.tcl	: Template expansion helpers.
   * trace.tcl   	: Tcl executon trace helper.
   * [unix.tcl](https://github.com/jbroll/jbr.tcl/wiki/unix.tcl)	: UNIX commands as Tcl procs.
