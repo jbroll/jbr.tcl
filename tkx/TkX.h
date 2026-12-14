@@ -136,7 +136,7 @@ int DoSetProperty(Tcl_Interp *interp, long winId,
                   const char *propName, const char *value);
 int DoResizeId(Tcl_Interp *interp, long winId, const char *direction);
 int DoMoveId(Tcl_Interp *interp, long winId);
-int DoActivateId(Tcl_Interp *interp, long winId);
+int DoActivateId(Tcl_Interp *interp, long winId, long timestamp);
 
 /* ========== Query (TkX_query.c) ========== */
 

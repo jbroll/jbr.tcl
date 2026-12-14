@@ -271,8 +271,9 @@ critcl::cproc TkX::move_id {
 critcl::cproc TkX::activate_id {
     Tcl_Interp* interp
     long window_id
+    long {timestamp 0}
 } ok {
-    return DoActivateId(interp, window_id);
+    return DoActivateId(interp, window_id, timestamp);
 }
 
 critcl::cproc TkX::window_offset {

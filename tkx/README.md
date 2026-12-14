@@ -75,7 +75,7 @@ package require TkX
 - `TkX::window_map window_id` - Map (show) window
 - `TkX::window_offset window_id` - Get window offset from parent
 - `TkX::reparent child_id parent_id x y` - Reparent window
-- `TkX::activate_id window_id` - Activate (focus) window by ID
+- `TkX::activate_id window_id ?timestamp?` - Activate (focus) window by ID. Pass the X time of the user event that caused it (`%t` in a binding). With no timestamp, xfwm4 raises the window without focusing it when focus follows the mouse.
 - `TkX::move_id window_id` - Initiate WM move by window ID
 - `TkX::resize_id window_id direction` - Initiate WM resize by window ID
 

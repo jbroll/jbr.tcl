@@ -180,9 +180,12 @@ int DoMoveId(Tcl_Interp *interp, long winId) {
     return DoMoveResizeById(interp, winId, NET_WM_MOVERESIZE_MOVE);
 }
 
-int DoActivateId(Tcl_Interp *interp, long winId) {
+/* Source 2 (pager) with a non-zero timestamp: xfwm4 raises but does not focus
+ * an application request (source 1, or any source with timestamp 0) when
+ * focus follows the mouse. */
+int DoActivateId(Tcl_Interp *interp, long winId, long timestamp) {
     REQUIRE_DISPLAY(interp, dpy);
     SendClientMessage(dpy, (Window)winId, Atoms.NET_ACTIVE_WINDOW,
-                      1, CurrentTime, 0, 0, 0);
+                      2, timestamp, 0, 0, 0);
     return TCL_OK;
 }
