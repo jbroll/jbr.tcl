@@ -284,10 +284,22 @@ proc msg_handle { server sock } {
 
     msg_logmsg $server $sock "cmd" $msgid $cmd $arg
 
-    if { [catch { interp eval $server $cmd $server $sock [string map { [ \\[ $ \\$ } $line] } error] } {
+    if { [catch { msg_dispatch $server $sock $line } error] } {
 	msg_nak $sock $msgid $error
 	msg_logmsg $server $sock "err" "$cmd $arg"
     }
+}
+
+# The line comes from the network: treat it as a list of words, never as a
+# script, and run only the commands aliased into the server's interp.
+#
+proc msg_dispatch { server sock line } {
+    set cmd [lindex $line 1]
+
+    if { $cmd ni [interp aliases $server] } {
+        return [msg_unknown $cmd $server $sock {*}$line]
+    }
+    interp eval $server [list $cmd $server $sock {*}$line]
 }
 
 proc msg_tag { server value { timeout {} } { sync sync } } {
@@ -585,7 +597,7 @@ proc msg_sget { server sock msgid get name args } {
 	msg_debug SGet: $server $sock $msgid $name
 	upvar #0 $server S
 
-	if { [catch { set variable $S($name) }] } {
+	if { [catch { set variable [msg_published $server $name] }] } {
 	    msg_nak $sock $msgid "No variable $name"
 	    return
 	}
@@ -599,7 +611,7 @@ proc msg_sget { server sock msgid get name args } {
 	}
 	if { [info exists S($name,blk)] } {
 	    msg_debug SGet Call Block: $server $sock $msgid $name : $ S($name,blk)
-	    catch { eval $S($name,blk) $server $sock $msgid } reply; #puts $reply
+	    catch { {*}$S($name,blk) $server $sock $msgid } reply; #puts $reply
 	}
 }
 
@@ -638,7 +650,7 @@ proc msg_sset { server sock msgid set args } {
 	upvar #0 $server S
 
 	if { [catch {
- 	    set variable $S($name)
+ 	    set variable [msg_published $server $name]
 	    upvar #0 $variable var
 
 	    set ::MsgSetting $sock
@@ -751,10 +763,11 @@ proc msg_getkey { server sock } {
     return $S($sock,apikey)
 }
 
-proc msg_security { server peer sock } {
+proc msg_security { server peer addr sock } {
     upvar #0 $server S
 
-    if { $S(localhost) && $peer eq "localhost" } {
+    # The peer name is reverse DNS, which the remote end controls.
+    if { $S(localhost) && $addr in { 127.0.0.1 ::1 } } {
         return 1
     }
 
@@ -830,6 +843,12 @@ proc msg_matchone {hostname pattern} {
 }
 
 
+proc msg_peer { server sock } {
+	upvar #0 $server S
+
+    return $S($sock)
+}
+
 proc msg_accept { server sock addr port } {
 	upvar #0 $server S
 
@@ -843,7 +862,7 @@ proc msg_accept { server sock addr port } {
 
     msg_debug New Client $sock from $peer
 
-    if { [msg_security $server $peer $sock] == 1 } {
+    if { [msg_security $server $peer $addr $sock] == 1 } {
         fileevent $sock readable "msg_handle $server $sock"
         set S($sock,tag) -
         msg_logmsg $server $sock "new"
@@ -1046,6 +1065,8 @@ proc msg_publish { server name { var {} } { code {} } { comment {} } } {
 
 proc msg_published { server name } {
     upvar #0 $server S
+
+    if { ![info exists S(P,$name)] } { error "No variable $name" }
     return $S($name)
 }
 
@@ -1163,7 +1184,7 @@ proc msg_ssub { server sock msgid sub name { update 1 } } {
 	upvar #0 $server S
 
 	if { [catch {
-            upvar #0 $S($name) var
+            upvar #0 [msg_published $server $name] var
 
 	    if { [string compare $S($name) {}] == 0 } {
             error "No variable $name"

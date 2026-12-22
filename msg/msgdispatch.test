@@ -1,0 +1,256 @@
+#!/usr/bin/env tclsh
+#
+# Dispatch and access checks for msg.tcl over loopback sockets.
+# MSG_TCL names another copy of the library to test, such as an installed .tm.
+#
+package require tcltest
+namespace import tcltest::*
+
+set lib [file join [file dirname [file normalize [info script]]] msg.tcl]
+if { [info exists env(MSG_TCL)] } { set lib $env(MSG_TCL) }
+source $lib
+
+set PORT 18471
+set KEY  fedcba9876543210
+set marker [makeFile {} msg-marker]
+file delete $marker
+
+proc raw-open {} {
+    set sock [socket 127.0.0.1 $::PORT]
+    fconfigure $sock -buffering line -blocking no
+    puts $sock "0 api $::KEY"
+    return $sock
+}
+
+proc raw-reply { sock line } {
+    puts $sock $line
+    set ::reply timeout
+    set timer [after 1500 { set ::reply timeout }]
+    fileevent $sock readable [list apply { sock {
+        if { [gets $sock line] >= 0 } { set ::reply $line } elseif { [eof $sock] } { set ::reply closed }
+    } } $sock]
+    vwait ::reply
+    after cancel $timer
+    fileevent $sock readable {}
+    return $::reply
+}
+
+proc settle { ms } {
+    after $ms { set ::settled 1 }
+    vwait ::settled
+}
+
+proc attempt { line } {
+    file delete $::marker
+    set sock [raw-open]
+    raw-reply $sock [string map [list MARK $::marker] $line]
+    set alive [raw-reply $sock "9 get A"]
+    close $sock
+    list [file exists $::marker] $alive
+}
+
+# Server and client in one interpreter, as in msgtcl.test.
+
+set Aserv 5
+msg_server SERV localhost:$PORT
+msg_allow  SERV *
+msg_publish SERV A Aserv
+msg_publish SERV A:request
+msg_srvproc SERV rec { seconds args } {
+    upvar sock sock
+    set ::rec [list $seconds $args]
+    set ::peer $::SERV($sock)
+    llength $args
+}
+msg_srvproc SERV add { a { b 2 } } { expr { $a + $b } }
+msg_srvproc SERV fail { args } { error "failed on purpose" }
+msg_up SERV
+msg_apikey SERV localhost
+msg_apikey SERV [list 0123456789abcdef $KEY]
+
+msg_client CLNT {} {} localhost:$PORT
+msg_apikey CLNT $KEY
+msg_setreopen CLNT 200
+settle 300
+
+# --- input is data ------------------------------------------------------------
+
+foreach { name line } {
+    semicolon        {1 ack ; exec touch MARK}
+    escaped-bracket  {1 ack \[exec touch MARK]}
+    bracket          {1 ack [exec touch MARK]}
+    command-exec     {1 exec touch MARK}
+    command-eval     {1 eval {exec touch MARK}}
+    command-braced   {1 {eval exec touch MARK ;#}}
+    command-qualified {1 ::exec touch MARK}
+    sub-interval     {1 sub A {[exec touch MARK]}}
+    sub-escaped      {1 sub A \[exec touch MARK]}
+    sub-bare         {1 sub A [exec\ touch\ MARK]}
+    srvproc-args     {1 rec 1 {[exec touch MARK]} \[exec\ touch\ MARK\]}
+} {
+    test inject-$name "not evaluated: $name" -body {
+        attempt $line
+    } -result {0 {9 ack 5}}
+}
+
+test unknown-command "an unregistered command is refused" -body {
+    set sock [raw-open]
+    set reply [raw-reply $sock "3 pwd"]
+    close $sock
+    set reply
+} -match glob -result {3 nak *unknown command*}
+
+test unpublished "only published names are readable, writable and subscribable" -body {
+    set ::private secret
+    set sock [raw-open]
+    set replies {}
+    set ::SERV(hidden) private
+    foreach op { {get hidden} {set hidden changed} {sub hidden} } {
+        lappend replies [lindex [raw-reply $sock "4 $op"] 1]
+    }
+    close $sock
+    list $replies $::private
+} -result {{nak nak nak} secret}
+
+# --- normal traffic -----------------------------------------------------------
+
+test get "get returns the value" -body { msg_get CLNT A } -result 5
+
+# msg_cmd joins its argument, so one level of bracing is lost on the wire.
+foreach { name value expect } {
+    word      6                 6
+    spaces    {a b c}           {a b c}
+    dollar    {cost $5}         {cost $5}
+    brackets  {x [y] z}         {x [y] z}
+    semicolon {a;b ; c}         {a;b ; c}
+    braces    {{a b} c}         {a b c}
+    mixed     {{p $q; [r]} s}   {p $q; [r] s}
+} {
+    test set-$name "a value survives set and get: $name" -body {
+        msg_set CLNT A $value
+        msg_get CLNT A
+    } -result $expect
+}
+
+test set-braced "a braced word stays one word" -body {
+    set sock [raw-open]
+    raw-reply $sock "5 set A {a b} c"
+    close $sock
+    lindex $::Aserv 0
+} -result {a b}
+
+test unbalanced "an unbalanced brace gets a nak and the connection survives" -body {
+    set sock [raw-open]
+    set replies [list [lindex [raw-reply $sock "5 set A \{x"] 1] [lindex [raw-reply $sock "6 get A"] 1]]
+    close $sock
+    set replies
+} -result {nak ack}
+
+test ack "ack echoes" -body { msg_cmd CLNT "ack hello" } -result hello
+test srvproc "registered procs take arguments and defaults" -body {
+    list [msg_cmd CLNT "add 3 4"] [msg_cmd CLNT "add 3"]
+} -result {7 5}
+test srvproc-error "an error in a registered proc is a nak" -body {
+    msg_cmd CLNT fail
+} -returnCodes error -match glob -result {*failed on purpose*}
+test rec "nowait record reaches the server" -body {
+    msg_cmd CLNT "rec 100 1.5 -2 0" 0 nowait
+    settle 100
+    set ::rec
+} -result {100 {1.5 -2 0}}
+test lst "lst names published variables" -body {
+    set sock [raw-open]
+    puts $sock "7 lst"
+    settle 400
+    set text [read $sock]
+    close $sock
+    list [regexp {published\tA\t} $text] [regexp {registered\trec\t} $text] [regexp -- {----LIST----} $text]
+} -result {1 1 1}
+
+test subscribe "a subscriber follows changes" -body {
+    set ::Aserv 5
+    msg_subscribe CLNT A Aclnt
+    set first $::Aclnt
+    settle 1100
+    set ::Aserv {8 $x [y] ; z}
+    settle 1200
+    list $first $::Aclnt
+} -result {5 {8 $x [y] ; z}}
+
+test subscribe-periodic "a negative interval posts periodically" -body {
+    set sock [raw-open]
+    set reply [raw-reply $sock "8 sub A -1"]
+    set ::Aserv 11
+    settle 500
+    set text [read $sock]
+    close $sock
+    list [lindex $reply 1] [regexp {0 set A 11} $text]
+} -result {ack 1}
+
+test client-input "a client does not evaluate server lines" -setup {
+    file delete $marker
+    set listen [socket -server { apply { { sock addr port } { set ::accepted $sock } } } 18472]
+    msg_client EVIL {} {} 127.0.0.1:18472
+    msg_setreopen EVIL 60000
+    vwait ::accepted
+} -body {
+    fconfigure $accepted -buffering line -blocking no
+    foreach line {
+        {0 ack ; exec touch MARK}
+        {0 exec touch MARK}
+        {0 _set ::Aserv [exec touch MARK]}
+        {0 ack \[exec touch MARK]}
+    } { puts $accepted [string map [list MARK $marker] $line] }
+    settle 300
+    file exists $marker
+} -cleanup { close $listen } -result 0
+
+test reconnect "a client reconnects and its subscription resumes" -body {
+    foreach sock [array names ::MsgClientMap] {
+        catch { msg_kilclient SERV $sock }
+        catch { close $sock }
+    }
+    settle 1200
+    set ::Aserv 21
+    settle 1500
+    list [msg_get CLNT A] $::Aclnt
+} -result {21 21}
+
+# --- API key ------------------------------------------------------------------
+
+# A peer whose reverse name is "localhost" but whose address is remote.
+proc secure { addr peer line } {
+    set ::accepted {}
+    set listen [socket -server { apply { { sock addr port } { set ::accepted $sock } } } -myaddr 127.0.0.1 0]
+    set out [socket 127.0.0.1 [lindex [fconfigure $listen -sockname] 2]]
+    if { $::accepted eq {} } { vwait ::accepted }
+    fconfigure $::accepted -blocking no
+    puts $out $line
+    flush $out
+    try {
+        if { [llength [info args msg_security]] == 4 } {
+            msg_security SERV $peer $addr $::accepted
+        } else {
+            msg_security SERV $peer $::accepted
+        }
+    } finally {
+        close $listen ; close $out ; close $::accepted
+    }
+}
+
+test key-spoofed-name "a remote address named localhost needs a key" -body {
+    string is true [secure 203.0.113.9 localhost "1 get A"]
+} -result 0
+test key-remote "a remote address with a valid key is accepted" -body {
+    secure 203.0.113.9 station.example "0 api $KEY"
+} -result 1
+test key-wrong "a remote address with a wrong key is refused" -body {
+    string is true [secure 203.0.113.9 station.example "0 api 0000000000000000"]
+} -result 0
+test key-loopback "loopback addresses need no key, whatever their name" -body {
+    list [secure 127.0.0.1 myhost "1 get A"] [secure ::1 ip6-localhost "1 get A"]
+} -result {1 1}
+
+set failed $::tcltest::numTests(Failed)
+cleanupTests
+exit [expr { $failed > 0 }]
