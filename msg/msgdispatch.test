@@ -100,6 +100,20 @@ test unknown-command "an unregistered command is refused" -body {
     set reply
 } -match glob -result {3 nak *unknown command*}
 
+test safe-interp "the server and client interps cannot reach the system" -body {
+    lmap name { SERV CLNT } {
+        list [interp issafe $name] [catch { interp eval $name [list exec touch $marker] }] \
+             [catch { interp eval $name { open /etc/passwd } }] [file exists $marker]
+    }
+} -result {{1 1 1 0} {1 1 1 0}}
+
+test safe-aliases "aliases Tcl adds to a safe interp are refused" -body {
+    set sock [raw-open]
+    set replies [lmap name { clock ::tcl::mathfunc::max } { lindex [raw-reply $sock "1 $name seconds"] 1 }]
+    close $sock
+    list $replies [lsearch -inline [interp aliases SERV] *clock*]
+} -result {{nak nak} {}}
+
 test unpublished "only published names are readable, writable and subscribable" -body {
     set ::private secret
     set sock [raw-open]

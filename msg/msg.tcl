@@ -912,8 +912,9 @@ proc msg_init { server address type } {
     msg_debug Init: $server name: $name host: $host port: $port
 
     catch { interp delete $server }
-    #interp create -safe $server
-    interp create $server
+    interp create -safe $server
+    # Tcl's own aliases would count as registered commands in msg_dispatch.
+    foreach name [interp aliases $server] { interp alias $server $name {} }
 }
 
 proc msg_down { server } { 
