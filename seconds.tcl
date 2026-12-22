@@ -4,6 +4,13 @@ proc seconds { { time -0 } { now 0 } } {
 }
 
 proc milliseconds { { time -0 } { now 0 } { scale 1 } } {
+    set term {([0-9]+[.]?[0-9]*|[.][0-9]+)[smhdwty]?}
+    if { ![regexp "^\[-+]?${term}(\[-+]$term)*\$" $time] } {
+        error "not a time: $time"
+    }
+    if { ![string is double -strict $now] || ![string is double -strict $scale] } {
+        error "not a number: $now $scale"
+    }
 
     set op [string index $time 0]
     if { $op eq "+" || $op eq "-" } {
