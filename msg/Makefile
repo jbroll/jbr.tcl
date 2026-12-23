@@ -23,7 +23,7 @@ all	: $(TARGETS)
 
 # msgmulti.o
 
-SOURCE	= msg.o msgclnt.o msgserv.o msgwait.o msgmulti.o ssplit.o domaincmp.o
+SOURCE	= msg.o msgclnt.o msgserv.o msgwait.o msgmulti.o
 
 libmsg.a: $(SOURCE)
 	$(LIBSLINK)

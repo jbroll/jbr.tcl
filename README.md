@@ -38,7 +38,6 @@ License:
 
 [MIT](LICENSE), except for code by other authors, which keeps its own terms:
 
-  * msg/ssplit.c	: Copyright 1997 Anonymous Coders and Junkbusters Corporation, GNU General Public License.
   * msg/msg.tcl	: Copyright 2006 Smithsonian Institution.
   * pipe.tcl	: Copyright 2013 G. Andrew Mangogna, terms in the file.
   * Code taken from the [Tcl wiki](https://wiki.tcl-lang.org), marked with its page address where it is used.
