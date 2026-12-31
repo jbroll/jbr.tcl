@@ -26,11 +26,12 @@ proc strtod { x } {
 	if { [llength $l] == 3 } {
 	    foreach { h m s } $l {}
 
+	    set sign [expr {[string index [string trimleft $h] 0] eq "-" ? -1 : 1}]
 	    scan $h %f h
 	    scan $m %f m
 	    scan $s %f s
 
-	    set x [expr {sign($h) * (abs($h) + $m/60.0 + $s/3600.0)}]
+	    set x [expr {$sign * (abs($h) + $m/60.0 + $s/3600.0)}]
 	}
 
     return $x

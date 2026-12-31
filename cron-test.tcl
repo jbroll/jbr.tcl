@@ -110,6 +110,20 @@ test cron-5 {Test "every Xm at Xs minutes"} -setup {
     list [llength $::after_calls] [lindex $::after_calls 0 0]
 } -result [list 1 180000]
 
+test cron-6 {Only match complete weekday schedules} -body {
+    lmap when {{Sun garbage} Monday {bad Fri at 12:34} {Tue at 12:34 extra}} {
+        catch {cron $when {}} message
+        string equal $message "No match for cron request $when"
+    }
+} -result {1 1 1 1}
+
+test cron-7 {Both minute characters must be digits} -body {
+    lmap when {{12:3*} {12:3 }} {
+        catch {cron $when {}} message
+        string equal $message "No match for cron request $when"
+    }
+} -result {1 1}
+
 # Run the tests
 if {[info exists ::argv0] && [file tail [info script]] eq [file tail $::argv0]} {
     runAllTests
