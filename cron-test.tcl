@@ -112,15 +112,15 @@ test cron-5 {Test "every Xm at Xs minutes"} -setup {
 
 test cron-6 {Only match complete weekday schedules} -body {
     lmap when {{Sun garbage} Monday {bad Fri at 12:34} {Tue at 12:34 extra}} {
-        catch {cron $when {}} message
-        string equal $message "No match for cron request $when"
+        set code [catch {cron $when {}} message]
+        expr {$code == 1 && $message eq "No match for cron request $when"}
     }
 } -result {1 1 1 1}
 
 test cron-7 {Both minute characters must be digits} -body {
     lmap when {{12:3*} {12:3 }} {
-        catch {cron $when {}} message
-        string equal $message "No match for cron request $when"
+        set code [catch {cron $when {}} message]
+        expr {$code == 1 && $message eq "No match for cron request $when"}
     }
 } -result {1 1}
 
