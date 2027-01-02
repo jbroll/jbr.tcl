@@ -12,6 +12,7 @@ Tcl files that I use every day.
 
 My code:
   * 3d.tc  	        : 3d matrix transformations.
+  * [cron.tcl](docs/user-manual.md#cron)	: Run a command on a weekly, daily or interval schedule.
   * deadfish.tcl	: An implimentation of the deadfish language (maybe not everyday).
   * dxf             : DXF drawing exchange file operations.
   * dict.tcl	    : Extensions to the Tcl dict data type.
@@ -21,6 +22,7 @@ My code:
   * layout	        : A DSL for the construction of Tk interfaces.
   * starbase.tcl	: Read/Write ASCII TSV tables.
   * string.tcl  	: Extensions to the Tcl string data type.
+  * [strtod.tcl](docs/user-manual.md#strtod)	: Convert between sexagesimal and decimal numbers.
   * tcloo.tcl   	: Tcl OO helpers.
   * [tkx](tkx/README.md)	: X11 extensions for Tk in C (critcl). Built and installed on its own: `cd tkx && make install`.
   * template.tcl	: Template expansion helpers.
