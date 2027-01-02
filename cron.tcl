@@ -7,7 +7,7 @@ proc truncate_timestamp {timestamp interval} {
 
 proc cron { when action } {
     switch -regexp -matchvar matches $when {
-        {^ *(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat) +at +[0-9][0-9]:[0-9][0-9] *$} {
+        {^ *(?:Sun(?:day)?|Mon(?:day)?|Tue(?:sday)?|Wed(?:nesday)?|Thu(?:rsday)?|Fri(?:day)?|Sat(?:urday)?) +at +[0-9][0-9]:[0-9][0-9] *$} {
             cron:at $when {%A at %H:%M} $action [milliseconds 7d]
         }
         {^ *[0-9][0-9]:[0-9][0-9] *$} {

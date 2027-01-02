@@ -124,6 +124,22 @@ test cron-7 {Both minute characters must be digits} -body {
     }
 } -result {1 1}
 
+test cron-8 {Weekdays may be abbreviated or spelled in full} -setup {
+    reset_mock
+    set ::mock_now [clock milliseconds]
+    set saved_env [array get ::env TZ]
+    set ::env(TZ) :UTC
+} -cleanup {
+    unset ::env(TZ)
+    array set ::env $saved_env
+} -body {
+    lmap day {Sun Sunday Mon Monday Tue Tuesday Wed Wednesday Thu Thursday Fri Friday Sat Saturday} {
+        cron "$day at 12:34" {}
+        set delay [lindex $::after_calls end 0]
+        clock format [expr {round(($::mock_now + $delay) / 1000.0)}] -format {%a %H:%M}
+    }
+} -result [lmap day {Sun Sun Mon Mon Tue Tue Wed Wed Thu Thu Fri Fri Sat Sat} {string cat $day { 12:34}}]
+
 # Run the tests
 if {[info exists ::argv0] && [file tail [info script]] eq [file tail $::argv0]} {
     runAllTests
